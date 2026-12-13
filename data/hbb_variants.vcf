@@ -1,0 +1,14 @@
+##fileformat=VCFv4.2
+##source=dbSNP variants in the HBB region, coordinates and alleles from Ensembl REST (GRCh38)
+##reference=11:5224000-5229500 GRCh38
+##INFO=<ID=ANN,Number=.,Type=String,Description="Consequence added by variant-annotator">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+11	5224000	rs1847494081	A	G	.	.	.
+11	5224001	rs1847494116	T	A	.	.	.
+11	5225465	rs1847517758	T	C	.	.	.
+11	5225604	rs35291591	A	T	.	.	.
+11	5225605	rs35117167	T	C	.	.	.
+11	5225616	rs1268853687	C	A	.	.	.
+11	5226817	rs777028217	G	A	.	.	.
+11	5227002	rs334	T	A	.	.	.
+11	5227024	rs1847589920	T	C	.	.	.

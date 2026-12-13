@@ -1,0 +1,246 @@
+"""Decide what a variant does to a gene: synonymous, missense, nonsense, intronic...
+
+The rule of thumb, for a variant inside a coding sequence:
+
+* the codon it lands in is rebuilt with the alternate base,
+* both codons are translated,
+* same amino acid -> synonymous, different -> missense,
+* a stop where there was an amino acid -> nonsense (stop_gained),
+* an amino acid where there was a stop -> stop_lost.
+
+Genes on the minus strand are read in reverse complement, so the alternate base
+is complemented before it goes into the codon.
+"""
+
+from .gff import read_annotation
+
+COMPLEMENT = str.maketrans("ACGTN", "TGCAN")
+
+CODON_TABLE = {
+    "TTT": "F", "TTC": "F", "TTA": "L", "TTG": "L",
+    "CTT": "L", "CTC": "L", "CTA": "L", "CTG": "L",
+    "ATT": "I", "ATC": "I", "ATA": "I", "ATG": "M",
+    "GTT": "V", "GTC": "V", "GTA": "V", "GTG": "V",
+    "TCT": "S", "TCC": "S", "TCA": "S", "TCG": "S",
+    "CCT": "P", "CCC": "P", "CCA": "P", "CCG": "P",
+    "ACT": "T", "ACC": "T", "ACA": "T", "ACG": "T",
+    "GCT": "A", "GCC": "A", "GCA": "A", "GCG": "A",
+    "TAT": "Y", "TAC": "Y", "TAA": "*", "TAG": "*",
+    "CAT": "H", "CAC": "H", "CAA": "Q", "CAG": "Q",
+    "AAT": "N", "AAC": "N", "AAA": "K", "AAG": "K",
+    "GAT": "D", "GAC": "D", "GAA": "E", "GAG": "E",
+    "TGT": "C", "TGC": "C", "TGA": "*", "TGG": "W",
+    "CGT": "R", "CGC": "R", "CGA": "R", "CGG": "R",
+    "AGT": "S", "AGC": "S", "AGA": "R", "AGG": "R",
+    "GGT": "G", "GGC": "G", "GGA": "G", "GGG": "G",
+}
+
+AA_NAMES = {
+    "A": "Ala", "R": "Arg", "N": "Asn", "D": "Asp", "C": "Cys", "Q": "Gln",
+    "E": "Glu", "G": "Gly", "H": "His", "I": "Ile", "L": "Leu", "K": "Lys",
+    "M": "Met", "F": "Phe", "P": "Pro", "S": "Ser", "T": "Thr", "W": "Trp",
+    "Y": "Tyr", "V": "Val", "*": "Stop",
+}
+
+# Most severe first. When a variant hits several transcripts, the worst one wins.
+SEVERITY = [
+    "stop_gained",
+    "stop_lost",
+    "start_lost",
+    "missense_variant",
+    "synonymous_variant",
+    "5_prime_UTR_variant",
+    "3_prime_UTR_variant",
+    "non_coding_exon_variant",
+    "intron_variant",
+    "gene_region",
+    "intergenic_variant",
+    "not_classified",
+]
+
+
+def complement(base):
+    return base.upper().translate(COMPLEMENT)
+
+
+def reverse_complement(sequence):
+    return sequence.upper().translate(COMPLEMENT)[::-1]
+
+
+def translate(codon):
+    return CODON_TABLE.get(codon.upper(), "X")
+
+
+def coding_sequence(transcript, reference):
+    """The spliced coding sequence of a transcript, ready to read in codons."""
+    pieces = []
+    for start, end in transcript.cds:
+        piece = reference.fetch(start, end)
+        pieces.append(piece if transcript.strand == "+" else reverse_complement(piece))
+    return "".join(pieces)
+
+
+def index_in_cds(transcript, position):
+    """Where a genomic position sits in the coding sequence, or None."""
+    offset = 0
+    for start, end in transcript.cds:
+        if start <= position <= end:
+            return offset + (position - start if transcript.strand == "+" else end - position)
+        offset += end - start + 1
+    return None
+
+
+def _utr_side(transcript, position):
+    """5' or 3' untranslated region, judged against the first coding base."""
+    if not transcript.cds:
+        return "non_coding_exon_variant"
+    first_start, first_end = transcript.cds[0]
+    if transcript.strand == "+":
+        return "5_prime_UTR_variant" if position < first_start else "3_prime_UTR_variant"
+    return "5_prime_UTR_variant" if position > first_end else "3_prime_UTR_variant"
+
+
+def classify(gene, transcript, variant, alt, reference):
+    """One gene/transcript pair, one alt allele."""
+    result = {
+        "gene": gene.name,
+        "transcript": transcript.id,
+        "strand": transcript.strand,
+        "codon_change": "",
+        "amino_acid_change": "",
+        "codon_number": "",
+        "consequence": "not_classified",
+    }
+
+    index = index_in_cds(transcript, variant.pos)
+    if index is not None:
+        cds = coding_sequence(transcript, reference)
+        codon_start = (index // 3) * 3
+        reference_codon = cds[codon_start : codon_start + 3]
+        coding_alt = alt if transcript.strand == "+" else complement(alt)
+        offset = index % 3
+        alternate_codon = reference_codon[:offset] + coding_alt + reference_codon[offset + 1 :]
+        reference_aa = translate(reference_codon)
+        alternate_aa = translate(alternate_codon)
+
+        if reference_aa == alternate_aa:
+            consequence = "synonymous_variant"
+        elif alternate_aa == "*":
+            consequence = "stop_gained"
+        elif reference_aa == "*":
+            consequence = "stop_lost"
+        elif index < 3 and reference_aa == "M":
+            consequence = "start_lost"
+        else:
+            consequence = "missense_variant"
+
+        result.update(
+            consequence=consequence,
+            codon_change=f"{reference_codon}>{alternate_codon}",
+            amino_acid_change=f"{AA_NAMES.get(reference_aa, reference_aa)}>{AA_NAMES.get(alternate_aa, alternate_aa)}",
+            codon_number=index // 3 + 1,
+        )
+        return result
+
+    for start, end in transcript.exons:
+        if start <= variant.pos <= end:
+            result["consequence"] = _utr_side(transcript, variant.pos)
+            return result
+
+    if transcript.start <= variant.pos <= transcript.end:
+        result["consequence"] = "intron_variant"
+        return result
+
+    result["consequence"] = "gene_region"
+    return result
+
+
+def annotate_variant(variant, alt, genes, reference):
+    """The most severe consequence of one alt allele across the genes given."""
+    if len(variant.ref) != 1 or len(alt) != 1:
+        return {
+            "chrom": variant.chrom,
+            "pos": variant.pos,
+            "id": variant.id,
+            "ref": variant.ref,
+            "alt": alt,
+            "gene": "",
+            "transcript": "",
+            "strand": "",
+            "consequence": "not_classified",
+            "codon_change": "",
+            "amino_acid_change": "",
+            "codon_number": "",
+            "note": "only single base substitutions are classified",
+        }
+
+    reference_base = reference.base(variant.pos)
+    note = ""
+    if variant.ref != reference_base:
+        note = f"REF {variant.ref} does not match the reference {reference_base}"
+
+    hits = []
+    for gene in genes:
+        if not (gene.start <= variant.pos <= gene.end):
+            continue
+        for transcript in gene.transcripts.values():
+            hits.append(classify(gene, transcript, variant, alt, reference))
+
+    if not hits:
+        hits = [
+            {
+                "gene": "",
+                "transcript": "",
+                "strand": "",
+                "consequence": "intergenic_variant",
+                "codon_change": "",
+                "amino_acid_change": "",
+                "codon_number": "",
+            }
+        ]
+
+    hits.sort(key=lambda hit: SEVERITY.index(hit["consequence"]))
+    best = dict(hits[0])
+    best.update(
+        chrom=variant.chrom,
+        pos=variant.pos,
+        id=variant.id,
+        ref=variant.ref,
+        alt=alt,
+        note=note,
+    )
+    return best
+
+
+def annotate_variants(variants, annotation, reference, seqid):
+    """Annotate every alt allele of every variant."""
+    genes = annotation.get(seqid, [])
+    records = []
+    for variant in variants:
+        for alt in variant.alts:
+            records.append(annotate_variant(variant, alt, genes, reference))
+    return records
+
+
+def summarize(records):
+    """How many of each consequence."""
+    counts = {}
+    for record in records:
+        counts[record["consequence"]] = counts.get(record["consequence"], 0) + 1
+    return dict(sorted(counts.items(), key=lambda item: SEVERITY.index(item[0])))
+
+
+def write_tsv(records, path):
+    columns = [
+        "chrom", "pos", "id", "ref", "alt", "gene", "transcript",
+        "consequence", "codon_number", "codon_change", "amino_acid_change", "strand", "note",
+    ]
+    with open(path, "w") as handle:
+        handle.write("\t".join(columns) + "\n")
+        for record in records:
+            handle.write("\t".join(str(record.get(column, "")) for column in columns) + "\n")
+    return path
+
+
+def load_annotation(path):
+    return read_annotation(path)
