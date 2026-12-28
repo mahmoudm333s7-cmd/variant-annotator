@@ -1,15 +1,9 @@
-"""Decide what a variant does to a gene: synonymous, missense, nonsense, intronic...
+"""Annotate SNVs and coding indels against transcript-oriented CDS sequences.
 
-The rule of thumb, for a variant inside a coding sequence:
-
-* the codon it lands in is rebuilt with the alternate base,
-* both codons are translated,
-* same amino acid -> synonymous, different -> missense,
-* a stop where there was an amino acid -> nonsense (stop_gained),
-* an amino acid where there was a stop -> stop_lost.
-
-Genes on the minus strand are read in reverse complement, so the alternate base
-is complemented before it goes into the codon.
+Single-base substitutions are classified by translating the affected codon.
+Length-changing coding alleles are classified as frameshift or in-frame indels
+when the full VCF REF span maps contiguously to one CDS segment. Ambiguous,
+symbolic, multi-base substitution and splice-boundary alleles are not guessed.
 """
 
 from .gff import read_annotation
