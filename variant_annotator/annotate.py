@@ -244,10 +244,14 @@ def classify_indel(gene, transcript, variant, alt, reference):
 
     result = {
         "gene": gene.name, "transcript": transcript.id, "strand": transcript.strand,
-        "codon_change": "", "amino_acid_change": "", "codon_number": "",
+        "codon_change": "", "amino_acid_change": "", "codon_number": start_index // 3 + 1,
         "consequence": consequence,
+        "note": (f"in-frame {consequence.replace('inframe_', '')} of {abs(delta)} nt; "
+                 "reported as an indel, not a single amino-acid substitution")
+                if consequence.startswith("inframe_") else
+                "frameshift; downstream translation may change until a stop codon",
     }
-    if first_changed is not None:
+    if consequence == "frameshift_variant" and first_changed is not None:
         old_codon = old_codons[first_changed] if first_changed < len(old_codons) else "-"
         new_codon = new_codons[first_changed] if first_changed < len(new_codons) else "-"
         old_aa = old_protein[first_changed] if first_changed < len(old_protein) else "-"
@@ -322,7 +326,7 @@ def annotate_variant(variant, alt, genes, reference):
         id=variant.id,
         ref=variant.ref,
         alt=alt,
-        note="",
+        note=best.get("note", ""),
     )
     return best
 
