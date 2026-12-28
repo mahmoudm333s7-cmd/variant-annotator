@@ -143,9 +143,9 @@ def test_truncated_reference_rejects_incomplete_cds(tmp_path):
         "chr1\ttest\tCDS\t1\t21\t.\t+\t0\tID=c1;Parent=t1\n"
     )
     annotation = read_annotation(str(gff))
-    variant = Variant(chrom="chr1", pos=4, id="v", ref="G", alts=["A"])
+    # Even an empty variant file must not make an incomplete reference look valid.
     with pytest.raises(IndexError, match="not fully covered"):
-        annotate_variants([variant], annotation, reference, "chr1")
+        annotate_variants([], annotation, reference, "chr1")
 
 
 def test_unknown_seqid_is_rejected():
