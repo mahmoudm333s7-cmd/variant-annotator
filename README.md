@@ -140,3 +140,8 @@ This is a learning tool, not a clinical or production annotation pipeline.
   gene in the same window would be called intergenic.
 - Consequence calls are not clinical interpretations. For real work use VEP,
   SnpEff or ANNOVAR, with a current transcript set and population frequencies.
+
+
+## Coding indel scope
+
+Coding insertions and deletions are interpreted using VCF anchored alleles and the transcript strand. The first affected codon/amino-acid change is reported, while the consequence distinguishes frameshift from in-frame insertion/deletion. Indels spanning exon/CDS boundaries are rejected because this release does not model splice-junction effects. Equal-length multi-base substitutions and symbolic VCF alleles are not classified. This is a research/learning annotation tool, not a clinical variant interpretation system.

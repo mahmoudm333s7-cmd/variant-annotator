@@ -48,7 +48,7 @@ def main(argv=None):
     offset = args.offset if args.offset is not None else offset_from_name(reference_name)
     reference = Reference(sequence, offset=offset)
     annotation = read_annotation(args.gff)
-    _, variants = read_vcf(args.vcf)
+    header, variants = read_vcf(args.vcf)
 
     genes = annotation.get(args.seqid, [])
     transcripts = sum(len(gene.transcripts) for gene in genes)
@@ -60,7 +60,11 @@ def main(argv=None):
     )
     print(f"variants: {len(variants)}")
 
-    records = annotate_variants(variants, annotation, reference, args.seqid)
+    try:
+        records = annotate_variants(variants, annotation, reference, args.seqid)
+    except (ValueError, IndexError, KeyError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
 
     for record in records:
         change = record["amino_acid_change"] or "-"
@@ -79,7 +83,7 @@ def main(argv=None):
     out_dir = os.path.dirname(os.path.abspath(args.out_prefix))
     os.makedirs(out_dir, exist_ok=True)
     tsv_path = write_tsv(records, args.out_prefix + "_annotated.tsv")
-    vcf_path = write_vcf(variants, records, args.out_prefix + "_annotated.vcf")
+    vcf_path = write_vcf(variants, records, args.out_prefix + "_annotated.vcf", header=header)
     print(f"wrote {tsv_path}")
     print(f"wrote {vcf_path}")
     return 0

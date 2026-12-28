@@ -67,7 +67,19 @@ class Reference:
         return self.sequence[position - self.offset]
 
     def fetch(self, start, end):
-        """Sequence from `start` to `end`, both 1-based and inclusive."""
+        """Sequence from `start` to `end`, both 1-based and inclusive.
+
+        Refuse partial slices: silently clipped CDS segments can produce plausible
+        but invalid codon consequences.
+        """
+        if start > end:
+            raise ValueError(f"invalid reference interval {start}-{end}")
+        if not self.contains(start) or not self.contains(end):
+            raise IndexError(
+                f"interval {start}-{end} is not fully covered by this reference "
+                f"({self.offset}-{self.offset + len(self.sequence) - 1}); "
+                "check the FASTA region and --offset"
+            )
         return self.sequence[start - self.offset : end - self.offset + 1]
 
 
