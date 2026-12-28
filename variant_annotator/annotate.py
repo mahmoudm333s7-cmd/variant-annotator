@@ -270,7 +270,7 @@ def annotate_variant(variant, alt, genes, reference):
     """The most severe consequence of one alt allele across the genes given."""
     ref = variant.ref.upper()
     alt = alt.upper()
-    if not ref or any(base not in "ACGTN" for base in ref):
+    if not ref or any(base not in "ACGT" for base in ref):
         return {
             "chrom": variant.chrom, "pos": variant.pos, "id": variant.id,
             "ref": variant.ref, "alt": alt, "gene": "", "transcript": "",
@@ -286,7 +286,7 @@ def annotate_variant(variant, alt, genes, reference):
         )
     if len(ref) == 1 and len(alt) == 1 and alt in "ACGT":
         pass
-    elif any(base not in "ACGTN" for base in alt) or len(ref) == len(alt):
+    elif any(base not in "ACGT" for base in alt) or len(ref) == len(alt):
         return {
             "chrom": variant.chrom, "pos": variant.pos, "id": variant.id,
             "ref": variant.ref, "alt": alt, "gene": "", "transcript": "",
