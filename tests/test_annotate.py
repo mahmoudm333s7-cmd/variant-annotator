@@ -151,3 +151,69 @@ def test_truncated_reference_rejects_incomplete_cds(tmp_path):
 def test_unknown_seqid_is_rejected():
     with pytest.raises(ValueError, match="seqid '22' is not present"):
         annotate_variants([], {"11": []}, Reference("A" * 10, offset=1), "22")
+
+
+def test_inframe_coding_deletion_is_classified(tmp_path):
+    sequence = "ATGGCTAAATTTGGGCCCTAA"
+    reference = Reference(sequence, offset=1)
+    gff = tmp_path / "indel.gff3"
+    gff.write_text(
+        "##gff-version 3\n"
+        "chr1\ttest\tgene\t1\t21\t.\t+\t.\tID=g1;Name=TINY\n"
+        "chr1\ttest\tmRNA\t1\t21\t.\t+\t.\tID=t1;Parent=g1\n"
+        "chr1\ttest\tCDS\t1\t21\t.\t+\t0\tID=c1;Parent=t1\n"
+    )
+    annotation = read_annotation(str(gff))
+    variant = Variant(chrom="chr1", pos=3, id="del3", ref="GGCT", alts=["G"])
+    record = annotate_variants([variant], annotation, reference, "chr1")[0]
+    assert record["consequence"] == "inframe_deletion"
+    assert record["codon_number"] == 2
+    assert record["amino_acid_change"].startswith("Ala>")
+
+
+def test_coding_insertion_is_classified(tmp_path):
+    sequence = "ATGGCTAAATTTGGGCCCTAA"
+    reference = Reference(sequence, offset=1)
+    gff = tmp_path / "insertion.gff3"
+    gff.write_text(
+        "##gff-version 3\n"
+        "chr1\ttest\tgene\t1\t21\t.\t+\t.\tID=g1;Name=TINY\n"
+        "chr1\ttest\tmRNA\t1\t21\t.\t+\t.\tID=t1;Parent=g1\n"
+        "chr1\ttest\tCDS\t1\t21\t.\t+\t0\tID=c1;Parent=t1\n"
+    )
+    annotation = read_annotation(str(gff))
+    variant = Variant(chrom="chr1", pos=3, id="ins3", ref="G", alts=["GGCT"])
+    record = annotate_variants([variant], annotation, reference, "chr1")[0]
+    assert record["consequence"] == "inframe_insertion"
+
+
+def test_frameshift_coding_deletion_is_classified(tmp_path):
+    sequence = "ATGGCTAAATTTGGGCCCTAA"
+    reference = Reference(sequence, offset=1)
+    gff = tmp_path / "frameshift.gff3"
+    gff.write_text(
+        "##gff-version 3\n"
+        "chr1\ttest\tgene\t1\t21\t.\t+\t.\tID=g1;Name=TINY\n"
+        "chr1\ttest\tmRNA\t1\t21\t.\t+\t.\tID=t1;Parent=g1\n"
+        "chr1\ttest\tCDS\t1\t21\t.\t+\t0\tID=c1;Parent=t1\n"
+    )
+    annotation = read_annotation(str(gff))
+    variant = Variant(chrom="chr1", pos=3, id="fsdel", ref="GG", alts=["G"])
+    record = annotate_variants([variant], annotation, reference, "chr1")[0]
+    assert record["consequence"] == "frameshift_variant"
+
+
+def test_indel_reference_mismatch_is_rejected(tmp_path):
+    sequence = "ATGGCTAAATTTGGGCCCTAA"
+    reference = Reference(sequence, offset=1)
+    gff = tmp_path / "bad-indel.gff3"
+    gff.write_text(
+        "##gff-version 3\n"
+        "chr1\ttest\tgene\t1\t21\t.\t+\t.\tID=g1;Name=TINY\n"
+        "chr1\ttest\tmRNA\t1\t21\t.\t+\t.\tID=t1;Parent=g1\n"
+        "chr1\ttest\tCDS\t1\t21\t.\t+\t0\tID=c1;Parent=t1\n"
+    )
+    annotation = read_annotation(str(gff))
+    variant = Variant(chrom="chr1", pos=3, id="bad", ref="GGCA", alts=["G"])
+    with pytest.raises(ValueError, match="REF GGCA does not match"):
+        annotate_variants([variant], annotation, reference, "chr1")
