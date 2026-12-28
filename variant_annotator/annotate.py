@@ -71,8 +71,39 @@ def translate(codon):
     return CODON_TABLE.get(codon.upper(), "X")
 
 
+def validate_cds_phases(transcript):
+    """Validate GFF3 CDS phase continuity in transcript (5' to 3') order.
+
+    GFF3 phase is not trimmed from internal exons: those bases complete a
+    codon started in the previous CDS segment. It is checked against the
+    cumulative coding length instead. A non-zero first phase indicates a
+    partial 5' CDS, which this complete-CDS annotator refuses to translate.
+    """
+    if not transcript.cds_phases:
+        return
+    if len(transcript.cds_phases) != len(transcript.cds):
+        raise ValueError(f"CDS phase count does not match CDS segments for transcript {transcript.id!r}")
+    if any(phase not in {"0", "1", "2"} for phase in transcript.cds_phases):
+        raise ValueError(f"invalid or missing GFF3 CDS phase for transcript {transcript.id!r}")
+    if transcript.cds_phases[0] != "0":
+        raise ValueError(
+            f"transcript {transcript.id!r} has a partial 5' CDS (first phase "
+            f"{transcript.cds_phases[0]}); only complete CDS starts with phase 0 are supported"
+        )
+    cumulative = 0
+    for (start, end), phase in zip(transcript.cds, transcript.cds_phases):
+        expected = (3 - (cumulative % 3)) % 3
+        if int(phase) != expected:
+            raise ValueError(
+                f"inconsistent GFF3 CDS phase for transcript {transcript.id!r} "
+                f"at interval {start}-{end}: expected {expected}, found {phase}"
+            )
+        cumulative += end - start + 1
+
+
 def coding_sequence(transcript, reference):
     """The spliced coding sequence of a transcript, ready to read in codons."""
+    validate_cds_phases(transcript)
     pieces = []
     for start, end in transcript.cds:
         expected_length = end - start + 1
@@ -235,6 +266,7 @@ def annotate_variants(variants, annotation, reference, seqid):
     for gene in genes:
         for transcript in gene.transcripts.values():
             if transcript.cds:
+                validate_cds_phases(transcript)
                 coding_sequence(transcript, reference)
 
     records = []
