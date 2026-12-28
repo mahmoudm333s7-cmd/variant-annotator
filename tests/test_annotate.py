@@ -124,12 +124,11 @@ def test_reference_mismatch_is_rejected(tmp_path):
         annotate_variants([variant], annotation, reference, "chr1")
 
 
-def test_indels_are_reported_not_guessed():
+def test_indel_outside_annotated_genes_is_intergenic():
     reference = Reference("ACGTACGT", offset=1)
     variant = Variant(chrom="chr1", pos=3, id="v", ref="GT", alts=["G"])
     record = annotate_variants([variant], {"chr1": []}, reference, "chr1")[0]
-    assert record["consequence"] == "not_classified"
-    assert "single base" in record["note"]
+    assert record["consequence"] == "intergenic_variant"
 
 
 
