@@ -45,7 +45,10 @@ AA_NAMES = {
 # Most severe first. When a variant hits several transcripts, the worst one wins.
 SEVERITY = [
     "stop_gained",
+    "frameshift_variant",
     "stop_lost",
+    "inframe_insertion",
+    "inframe_deletion",
     "start_lost",
     "missense_variant",
     "synonymous_variant",
@@ -192,38 +195,116 @@ def classify(gene, transcript, variant, alt, reference):
     return result
 
 
+
+def _translate_cds(sequence):
+    """Translate complete codons; an incomplete terminal codon is not guessed."""
+    return [translate(sequence[i:i + 3]) for i in range(0, len(sequence) - 2, 3)]
+
+
+def classify_indel(gene, transcript, variant, alt, reference):
+    """Classify a length-changing allele wholly contained in one CDS segment."""
+    positions = range(variant.pos, variant.pos + len(variant.ref))
+    indices = [index_in_cds(transcript, position) for position in positions]
+    if not any(index is not None for index in indices):
+        return None
+    if any(index is None for index in indices):
+        raise ValueError(
+            f"indel {variant.chrom}:{variant.pos} crosses a CDS boundary for "
+            f"transcript {transcript.id!r}; splice-boundary indels are not classified"
+        )
+    ordered = sorted(indices)
+    if ordered != list(range(ordered[0], ordered[0] + len(ordered))):
+        raise ValueError(f"indel does not map to one contiguous CDS segment for transcript {transcript.id!r}")
+
+    ref_oriented = variant.ref.upper() if transcript.strand == "+" else reverse_complement(variant.ref)
+    alt_oriented = alt.upper() if transcript.strand == "+" else reverse_complement(alt)
+    cds = coding_sequence(transcript, reference)
+    start_index = ordered[0]
+    if cds[start_index:start_index + len(ref_oriented)] != ref_oriented:
+        raise ValueError(
+            f"VCF REF allele {variant.ref} does not match transcript {transcript.id!r} "
+            "at the mapped coding interval"
+        )
+    altered = cds[:start_index] + alt_oriented + cds[start_index + len(ref_oriented):]
+    delta = len(alt_oriented) - len(ref_oriented)
+    if delta == 0:
+        return None
+    if delta % 3:
+        consequence = "frameshift_variant"
+    elif delta > 0:
+        consequence = "inframe_insertion"
+    else:
+        consequence = "inframe_deletion"
+
+    old_protein = _translate_cds(cds)
+    new_protein = _translate_cds(altered)
+    old_codons = [cds[i:i + 3] for i in range(0, len(cds) - 2, 3)]
+    new_codons = [altered[i:i + 3] for i in range(0, len(altered) - 2, 3)]
+    first_changed = None
+    for i in range(max(len(old_protein), len(new_protein))):
+        old_aa = old_protein[i] if i < len(old_protein) else "-"
+        new_aa = new_protein[i] if i < len(new_protein) else "-"
+        if old_aa != new_aa:
+            first_changed = i
+            break
+
+    result = {
+        "gene": gene.name, "transcript": transcript.id, "strand": transcript.strand,
+        "codon_change": "", "amino_acid_change": "", "codon_number": "",
+        "consequence": consequence,
+    }
+    if first_changed is not None:
+        old_codon = old_codons[first_changed] if first_changed < len(old_codons) else "-"
+        new_codon = new_codons[first_changed] if first_changed < len(new_codons) else "-"
+        old_aa = old_protein[first_changed] if first_changed < len(old_protein) else "-"
+        new_aa = new_protein[first_changed] if first_changed < len(new_protein) else "-"
+        result.update(
+            codon_number=first_changed + 1,
+            codon_change=f"{old_codon}>{new_codon}",
+            amino_acid_change=f"{AA_NAMES.get(old_aa, old_aa)}>{AA_NAMES.get(new_aa, new_aa)}",
+        )
+    return result
+
+
 def annotate_variant(variant, alt, genes, reference):
     """The most severe consequence of one alt allele across the genes given."""
-    if len(variant.ref) != 1 or len(alt) != 1:
+    ref = variant.ref.upper()
+    alt = alt.upper()
+    if not ref or any(base not in "ACGTN" for base in ref):
         return {
-            "chrom": variant.chrom,
-            "pos": variant.pos,
-            "id": variant.id,
-            "ref": variant.ref,
-            "alt": alt,
-            "gene": "",
-            "transcript": "",
-            "strand": "",
-            "consequence": "not_classified",
-            "codon_change": "",
-            "amino_acid_change": "",
-            "codon_number": "",
-            "note": "only single base substitutions are classified",
+            "chrom": variant.chrom, "pos": variant.pos, "id": variant.id,
+            "ref": variant.ref, "alt": alt, "gene": "", "transcript": "",
+            "strand": "", "consequence": "not_classified", "codon_change": "",
+            "amino_acid_change": "", "codon_number": "",
+            "note": "symbolic or non-DNA REF allele is not classified",
         }
-
-    reference_base = reference.base(variant.pos)
-    if variant.ref != reference_base:
+    observed_ref = reference.fetch(variant.pos, variant.pos + len(ref) - 1).upper()
+    if observed_ref != ref:
         raise ValueError(
             f"{variant.chrom}:{variant.pos} REF {variant.ref} does not match "
-            f"the supplied reference base {reference_base}; refusing consequence annotation"
+            f"the supplied reference allele {observed_ref}; refusing consequence annotation"
         )
+    if len(ref) == 1 and len(alt) == 1 and alt in "ACGT":
+        pass
+    elif any(base not in "ACGTN" for base in alt) or len(ref) == len(alt):
+        return {
+            "chrom": variant.chrom, "pos": variant.pos, "id": variant.id,
+            "ref": variant.ref, "alt": alt, "gene": "", "transcript": "",
+            "strand": "", "consequence": "not_classified", "codon_change": "",
+            "amino_acid_change": "", "codon_number": "",
+            "note": "symbolic alleles and equal-length multi-base substitutions are not classified",
+        }
 
     hits = []
     for gene in genes:
         if not (gene.start <= variant.pos <= gene.end):
             continue
         for transcript in gene.transcripts.values():
-            hits.append(classify(gene, transcript, variant, alt, reference))
+            if len(ref) == 1 and len(alt) == 1:
+                hits.append(classify(gene, transcript, variant, alt, reference))
+            elif len(ref) != len(alt):
+                indel_hit = classify_indel(gene, transcript, variant, alt, reference)
+                hits.append(indel_hit if indel_hit is not None else classify(gene, transcript, variant, alt, reference))
 
     if not hits:
         hits = [
