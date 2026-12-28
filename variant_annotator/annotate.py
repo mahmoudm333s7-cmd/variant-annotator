@@ -242,9 +242,10 @@ def classify_indel(gene, transcript, variant, alt, reference):
             first_changed = i
             break
 
+    event_index = start_index + 1 if transcript.strand == "+" else start_index
     result = {
         "gene": gene.name, "transcript": transcript.id, "strand": transcript.strand,
-        "codon_change": "", "amino_acid_change": "", "codon_number": start_index // 3 + 1,
+        "codon_change": "", "amino_acid_change": "", "codon_number": event_index // 3 + 1,
         "consequence": consequence,
         "note": (f"in-frame {consequence.replace('inframe_', '')} of {abs(delta)} nt; "
                  "reported as an indel, not a single amino-acid substitution")
