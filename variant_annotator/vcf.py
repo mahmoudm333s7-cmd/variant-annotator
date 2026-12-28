@@ -1,4 +1,4 @@
-"""Read and write VCF files, keeping the header intact."""
+"Read and write VCF files, keeping the header intact."
 
 from dataclasses import dataclass, field
 
@@ -18,16 +18,13 @@ class Variant:
 
 
 def read_vcf(path):
-    """Return (header_lines, variants). Header lines keep their '##' prefix."""
+    """Return (header_lines, variants). Header lines keep their prefixes."""
     header = []
     variants = []
     with open(path) as handle:
         for line in handle:
             line = line.rstrip("\n")
             if not line:
-                continue
-            if line.startswith("##"):
-                header.append(line)
                 continue
             if line.startswith("#"):
                 header.append(line)
@@ -64,11 +61,11 @@ def write_vcf(variants, records, path, header=None):
         insert_at = next((i for i, line in enumerate(header) if line.startswith("#CHROM")), len(header))
         header.insert(insert_at, info_definition)
     if not any(line.startswith("#CHROM") for line in header):
-        header.append("#CHROM\\tPOS\\tID\\tREF\\tALT\\tQUAL\\tFILTER\\tINFO")
+        header.append("#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO")
 
     with open(path, "w") as handle:
         for line in header:
-            handle.write(line + "\\n")
+            handle.write(line + "\n")
         for variant in variants:
             annotations = []
             for alt in variant.alts:
@@ -90,5 +87,5 @@ def write_vcf(variants, records, path, header=None):
                 variant.chrom, str(variant.pos), variant.id, variant.ref, alt_field,
                 variant.qual, variant.filter, info,
             ] + list(variant.extra_fields)
-            handle.write("\\t".join(columns) + "\\n")
+            handle.write("\t".join(columns) + "\n")
     return path
