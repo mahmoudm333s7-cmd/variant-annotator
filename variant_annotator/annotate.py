@@ -75,7 +75,13 @@ def coding_sequence(transcript, reference):
     """The spliced coding sequence of a transcript, ready to read in codons."""
     pieces = []
     for start, end in transcript.cds:
+        expected_length = end - start + 1
         piece = reference.fetch(start, end)
+        if len(piece) != expected_length:
+            raise ValueError(
+                f"reference does not fully cover CDS interval {start}-{end} "
+                f"for transcript {transcript.id!r}"
+            )
         pieces.append(piece if transcript.strand == "+" else reverse_complement(piece))
     return "".join(pieces)
 
@@ -175,9 +181,11 @@ def annotate_variant(variant, alt, genes, reference):
         }
 
     reference_base = reference.base(variant.pos)
-    note = ""
     if variant.ref != reference_base:
-        note = f"REF {variant.ref} does not match the reference {reference_base}"
+        raise ValueError(
+            f"{variant.chrom}:{variant.pos} REF {variant.ref} does not match "
+            f"the supplied reference base {reference_base}; refusing consequence annotation"
+        )
 
     hits = []
     for gene in genes:
@@ -214,7 +222,13 @@ def annotate_variant(variant, alt, genes, reference):
 
 def annotate_variants(variants, annotation, reference, seqid):
     """Annotate every alt allele of every variant."""
-    genes = annotation.get(seqid, [])
+    if seqid not in annotation:
+        available = ", ".join(sorted(annotation)) or "(none)"
+        raise ValueError(
+            f"seqid {seqid!r} is not present in the GFF3 annotation; "
+            f"available seqids: {available}"
+        )
+    genes = annotation[seqid]
     records = []
     for variant in variants:
         for alt in variant.alts:
