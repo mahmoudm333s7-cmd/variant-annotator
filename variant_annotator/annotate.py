@@ -297,7 +297,8 @@ def annotate_variant(variant, alt, genes, reference):
 
     hits = []
     for gene in genes:
-        if not (gene.start <= variant.pos <= gene.end):
+        variant_end = variant.pos + len(ref) - 1
+        if not (gene.start <= variant_end and variant.pos <= gene.end):
             continue
         for transcript in gene.transcripts.values():
             if len(ref) == 1 and len(alt) == 1:
