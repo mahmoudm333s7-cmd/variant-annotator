@@ -68,6 +68,7 @@ class Transcript:
     strand: str
     exons: list = field(default_factory=list)  # [(start, end)] in transcript order
     cds: list = field(default_factory=list)  # [(start, end)] in transcript order
+    cds_phases: list = field(default_factory=list)  # GFF3 phase for each CDS segment, same order
 
 
 @dataclass
@@ -132,11 +133,13 @@ def build_genes(features):
             if feature.type == "exon":
                 transcript.exons.append((feature.start, feature.end))
             else:
-                transcript.cds.append((feature.start, feature.end))
+                transcript.cds.append((feature.start, feature.end, feature.phase))
 
     for transcript in transcripts.values():
         transcript.exons = _in_transcript_order(transcript.exons, transcript.strand)
         transcript.cds = _in_transcript_order(transcript.cds, transcript.strand)
+        transcript.cds_phases = [str(span[2]).strip() for span in transcript.cds]
+        transcript.cds = [(span[0], span[1]) for span in transcript.cds]
         gene = genes.get(transcript.gene_id)
         if gene is not None:
             gene.transcripts[transcript.id] = transcript
