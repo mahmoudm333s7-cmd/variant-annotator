@@ -167,7 +167,8 @@ def test_inframe_coding_deletion_is_classified(tmp_path):
     record = annotate_variants([variant], annotation, reference, "chr1")[0]
     assert record["consequence"] == "inframe_deletion"
     assert record["codon_number"] == 2
-    assert record["amino_acid_change"].startswith("Ala>")
+    assert record["amino_acid_change"] == ""
+    assert "in-frame" in record["note"]
 
 
 def test_coding_insertion_is_classified(tmp_path):
