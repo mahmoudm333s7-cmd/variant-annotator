@@ -215,7 +215,7 @@ def annotate_variant(variant, alt, genes, reference):
         id=variant.id,
         ref=variant.ref,
         alt=alt,
-        note=note,
+        note="",
     )
     return best
 
