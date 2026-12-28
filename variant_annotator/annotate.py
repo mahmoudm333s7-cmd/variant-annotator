@@ -229,6 +229,14 @@ def annotate_variants(variants, annotation, reference, seqid):
             f"available seqids: {available}"
         )
     genes = annotation[seqid]
+    # Validate every transcript's complete CDS before annotating any variant.
+    # Otherwise a truncated FASTA could go unnoticed when the input variants
+    # happen to fall only in introns, UTRs, or intergenic regions.
+    for gene in genes:
+        for transcript in gene.transcripts.values():
+            if transcript.cds:
+                coding_sequence(transcript, reference)
+
     records = []
     for variant in variants:
         for alt in variant.alts:
