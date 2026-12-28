@@ -1,4 +1,4 @@
-"Read and write VCF files, keeping the header intact."
+"""Read and write VCF files, keeping the header intact."""
 
 from dataclasses import dataclass, field
 
@@ -15,6 +15,7 @@ class Variant:
     info: str = "."
     alt_field: str = ""
     extra_fields: list = field(default_factory=list)
+    original_id: str = ""
 
 
 def read_vcf(path):
@@ -47,6 +48,7 @@ def read_vcf(path):
                     info=rest[2] if rest[2] != "" else ".",
                     alt_field=alt,
                     extra_fields=fields[8:],
+                    original_id=identifier,
                 )
             )
     return header, variants
@@ -84,7 +86,7 @@ def write_vcf(variants, records, path, header=None):
                 info = f"ANN={annotation_value}" if info in ("", ".") else f"{info};ANN={annotation_value}"
             alt_field = variant.alt_field or ",".join(variant.alts)
             columns = [
-                variant.chrom, str(variant.pos), variant.id, variant.ref, alt_field,
+                variant.chrom, str(variant.pos), variant.original_id or variant.id, variant.ref, alt_field,
                 variant.qual, variant.filter, info,
             ] + list(variant.extra_fields)
             handle.write("\t".join(columns) + "\n")
