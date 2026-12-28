@@ -108,7 +108,7 @@ def test_tiny_plus_strand_gene(tmp_path):
     assert call(40, "A", "G")["consequence"] == "intergenic_variant"
 
 
-def test_reference_mismatch_is_flagged(tmp_path):
+def test_reference_mismatch_is_rejected(tmp_path):
     sequence = "ATGGCTAAATTTGGGCCCTAA"
     reference = Reference(sequence, offset=1)
     gff = tmp_path / "tiny.gff3"
@@ -120,13 +120,34 @@ def test_reference_mismatch_is_flagged(tmp_path):
     )
     annotation = read_annotation(str(gff))
     variant = Variant(chrom="chr1", pos=6, id="v", ref="C", alts=["G"])
-    record = annotate_variants([variant], annotation, reference, "chr1")[0]
-    assert "does not match" in record["note"]
+    with pytest.raises(ValueError, match="REF C does not match"):
+        annotate_variants([variant], annotation, reference, "chr1")
 
 
 def test_indels_are_reported_not_guessed():
     reference = Reference("ACGTACGT", offset=1)
     variant = Variant(chrom="chr1", pos=3, id="v", ref="GT", alts=["G"])
-    record = annotate_variants([variant], {}, reference, "chr1")[0]
+    record = annotate_variants([variant], {"chr1": []}, reference, "chr1")[0]
     assert record["consequence"] == "not_classified"
     assert "single base" in record["note"]
+
+
+
+def test_truncated_reference_rejects_incomplete_cds(tmp_path):
+    reference = Reference("ATGGCTAAA", offset=1)
+    gff = tmp_path / "truncated.gff3"
+    gff.write_text(
+        "##gff-version 3\n"
+        "chr1\ttest\tgene\t1\t21\t.\t+\t.\tID=g1;Name=TINY\n"
+        "chr1\ttest\tmRNA\t1\t21\t.\t+\t.\tID=t1;Parent=g1\n"
+        "chr1\ttest\tCDS\t1\t21\t.\t+\t0\tID=c1;Parent=t1\n"
+    )
+    annotation = read_annotation(str(gff))
+    variant = Variant(chrom="chr1", pos=4, id="v", ref="G", alts=["A"])
+    with pytest.raises(IndexError, match="not fully covered"):
+        annotate_variants([variant], annotation, reference, "chr1")
+
+
+def test_unknown_seqid_is_rejected():
+    with pytest.raises(ValueError, match="seqid '22' is not present"):
+        annotate_variants([], {"11": []}, Reference("A" * 10, offset=1), "22")
